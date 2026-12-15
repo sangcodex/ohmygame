@@ -43,22 +43,33 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
-      - name: Build the old app
+      - name: Build the old app (macOS)
+        if: runner.os == 'macOS'
         working-directory: legacy
+        env:
+          DESKTOP_UPDATE_URL: http://127.0.0.1:9/desktop
+        run: |
+          set -euo pipefail
+          bun install --frozen-lockfile
+          bun run package:mac:dir
+      # PowerShell as in release-desktop.yml: Git Bash's tar can't unpack to D:.
+      - name: Build the old app (Windows)
+        if: runner.os == 'Windows'
+        working-directory: legacy
+        shell: pwsh
         env:
           DESKTOP_UPDATE_URL: http://127.0.0.1:9/desktop
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
-          set -euo pipefail
           bun install --frozen-lockfile
-          if [ "$RUNNER_OS" = macOS ]; then
-            bun run package:mac:dir
-          else
-            bun run prepare:desktop-runtime win32-x64
-            bun run build:desktop-app
-            bun run prepare:windows-installer
-            bun --bun node_modules/electron-builder/cli.js --win nsis --x64 --publish never
-          fi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun run prepare:desktop-runtime win32-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun run build:desktop-app
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun run prepare:windows-installer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun --bun node_modules/electron-builder/cli.js --win nsis --x64 --publish never
       - name: Install the old app
         working-directory: legacy
         run: |
