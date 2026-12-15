@@ -5,7 +5,7 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { navigate } from "../app.tsx";
 import { BrandLogo } from "../brand/brand-logo.tsx";
-import { engine, isLocal, onNewEvents, pluginTitle } from "../engine.ts";
+import { engine, isLocal, onNewEvents, pluginSecretTitle, pluginTitle } from "../engine.ts";
 import { t, type Words, wordsIn } from "../i18n.ts";
 import { isComposing } from "../keys.ts";
 import { Ban, ChevronLeft, ChevronRight, CirclePlus, ExternalLink, Pencil, Plus, RefreshCw, Search, SlidersHorizontal } from "../icons.ts";
@@ -183,7 +183,7 @@ function ProviderList() {
   const mark = (model: Listed) => {
     const provider = model.name.split("/")[0]!;
     const found = providers?.find((each) => each.id === provider || each.plugin === provider);
-    return <ProviderMark provider={provider} name={found ? nameOf(found) : provider} />;
+    return <ProviderMark provider={provider} model={model.name} name={found ? nameOf(found) : provider} />;
   };
   const defaults = hasModels ? (
       <Group title={t("settings.models")}>
@@ -199,8 +199,10 @@ function ProviderList() {
               : { value: "", label: t("settings.automatic") },
             { value: "off", label: t("settings.mediaOff"), icon: <Ban size="sm" /> },
             ...list.map((model) => {
-              const from = providers?.find((each) => each.id === model.name.split("/")[0] || each.plugin === model.name.split("/")[0]);
-              return { value: model.name, label: model.label ?? model.name, description: from && nameOf(from), icon: mark(model) };
+              const providerId = model.name.split("/")[0]!;
+              const from = providers?.find((each) => each.id === providerId || each.plugin === providerId);
+              const description = from ? nameOf(from) : providerId === "ohmygame" ? "OhMyGame" : undefined;
+              return { value: model.name, label: model.label ?? model.name, description, icon: mark(model) };
             }),
             // Set to one this page doesn't list (the app's, or a plugin since removed): still shown.
             ...(current && current !== "off" && !list.some((model) => model.name === current) ? [{ value: current, label: current }] : []),
@@ -683,6 +685,7 @@ interface PluginRow {
   builtIn?: true;
   keys: Record<string, boolean>;
   keyNotes: Record<string, Words>;
+  keyTitles?: Record<string, Words>;
 }
 
 /** A model on a provider's page: `models` lists media models, `chat models` Pi's language models. */
@@ -924,20 +927,23 @@ function ProviderDetail({ id }: { id: string }) {
             }}
           />
         ) : null}
-        {pluginKeys.map((key) => (
-          <EditableRow
-            key={key}
-            title={key}
-            label={`${name} ${key}`}
-            description={from?.keyNotes[key] && wordsIn(from.keyNotes[key])}
-            secret
-            set={from!.keys[key]!}
-            defaultOpen={!ownKey && pluginKeys.length === 1 && !from!.keys[key]}
-            editable={local}
-            placeholder={t("plugins.keyPlaceholder")}
-            onSave={async (value) => (await engine.run("plugin_config", { plugin: provider.plugin!, key, value }), await load())}
-          />
-        ))}
+        {pluginKeys.map((key) => {
+          const keyLabel = pluginSecretTitle(from, key);
+          return (
+            <EditableRow
+              key={key}
+              title={keyLabel}
+              label={`${name} ${keyLabel}`}
+              description={from?.keyNotes[key] && wordsIn(from.keyNotes[key])}
+              secret
+              set={from!.keys[key]!}
+              defaultOpen={!ownKey && pluginKeys.length === 1 && !from!.keys[key]}
+              editable={local}
+              placeholder={t("plugins.keyPlaceholder")}
+              onSave={async (value) => (await engine.run("plugin_config", { plugin: provider.plugin!, key, value }), await load())}
+            />
+          );
+        })}
         {!ownKey && !pluginKeys.length && !provider.custom ? <Row title={t("settings.providerApiKey")} description={t("settings.providerNoKey")} /> : null}
       </Group>
       <Group
