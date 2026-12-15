@@ -140,6 +140,9 @@ if (win) {
   check("omg in ~/.local/bin is the new app's", target === `${newApp}/Contents/MacOS/omg`, target);
 }
 check("the old app's data folder stays", existsSync(process.env.OHMYGAME_DATA_DIR));
+const guideFile = path.join(os.homedir(), "Games", "OhMyGame-v5-migration-guide.md");
+const guideText = existsSync(guideFile) ? readFileSync(guideFile, "utf8") : "";
+check("migration guide md is written without secrets", Boolean(guideText) && guideText.includes("ember-route") && !guideText.includes("sk-e2e-"), guideFile);
 
 // The new app reads everything back.
 const call = (args, cwd) => {

@@ -77,7 +77,15 @@ const engineVersion = () => call(["status"]).result?.data?.engineVersion;
 check(`the engine runs ${version}`, await until("the new engine", () => engineVersion() === version, 300_000), engineVersion());
 const cli = spawnSync(omg, ["--version"], { encoding: "utf8" }).stdout.trim();
 check(`omg is ${version}`, cli.includes(version), cli);
-check(`the desktop app on disk is ${version}`, await until("the new shell", () => shellVersion().includes(version), 300_000), shellVersion());
+const shellMatches = (reported, expected) => {
+  if (reported.includes(expected)) return true;
+  if (win) return false;
+  // macOS Info.plist encodes 0.0.0-beta.N as CFBundleVersion 0.0.<N*1000>.
+  const beta = /^0\.0\.0-beta\.(\d+)$/.exec(expected);
+  return beta ? reported.includes(`0.0.${Number(beta[1]) * 1000}`) : false;
+};
+
+check(`the desktop app on disk is ${version}`, await until("the new shell", () => shellMatches(shellVersion(), version), 300_000), shellVersion());
 const after = await until("the app to open again", () => {
   const now = desktops();
   return now.length && now.every((id) => !before.includes(id)) ? now : undefined;
