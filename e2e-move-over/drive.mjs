@@ -169,7 +169,7 @@ if (ember) {
 const providers = call(["provider", "list"]);
 check("OpenAI key and My Gateway are there", /openai\s+set/.test(providers.result?.text ?? "") && /My Gateway/.test(providers.result?.text ?? ""), providers.result?.text);
 const skills = (call(["skill", "list"]).result?.data?.skills ?? []).map((skill) => skill.name);
-check("both Skills are there, by their folder names", skills.includes("pixel-guide") && skills.includes("hit-feel"), skills.join(", "));
+check("both Skills are there, by their folder names", skills.includes("pixel-guide") && skills.includes("hit-feel"), `pixel-guide ${skills.includes("pixel-guide")}, hit-feel ${skills.includes("hit-feel")}: ${skills.join(", ")}`);
 check("agent instructions came along", call(["config", "get", "chat.instructions"]).result?.data?.value === "Keep the code small.");
 check("the Exa key came along", call(["search-key"]).result?.data?.keys?.exa === true);
 const home = call(["status"]).result?.data?.home ?? path.join(os.homedir(), ".ohmygame");

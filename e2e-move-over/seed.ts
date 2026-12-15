@@ -49,8 +49,8 @@ archived.appendMessage({ role: "user", content: "An older idea", timestamp: Date
 archived.appendMessage({ role: "assistant", content: [{ type: "text", text: "Here it is." }], api: "openai-responses", provider: "openai", model: "gpt-5", usage, stopReason: "stop", timestamp: Date.parse("2026-11-01T08:00:15Z") } as never);
 
 // Keys, a custom provider, search, instructions, and two Skills (one whose SKILL.md names none).
-write(path.join(pi, "auth.json"), JSON.stringify({ openai: { type: "api_key", key: "sk-e2e-openai-0000" }, "my-gateway": { type: "api_key", key: "sk-e2e-gateway-0000" } }));
-write(path.join(pi, "models.json"), JSON.stringify({ providers: { "my-gateway": { name: "My Gateway", baseUrl: "https://gateway.example.test/v1", api: "openai-completions", models: [{ id: "my-model" }] } } }));
+write(path.join(pi, "auth.json"), JSON.stringify({ openai: { type: "api_key", key: "sk-e2e-openai-0000" }, "custom-7d1c2f4e-5a8b-4c3d-9e2f-1a2b3c4d5e6f": { type: "api_key", key: "sk-e2e-gateway-0000" } }));
+write(path.join(pi, "models.json"), JSON.stringify({ providers: { "custom-7d1c2f4e-5a8b-4c3d-9e2f-1a2b3c4d5e6f": { name: "My Gateway", baseUrl: "https://gateway.example.test/v1", api: "openai-completions", models: [{ id: "my-model" }] } } }));
 const search = new WebSearchSettingsStore(data);
 await search.load();
 await search.update({ enabled: true, provider: "exa", fallback: true, exaApiKey: "exa-e2e-0000" });
