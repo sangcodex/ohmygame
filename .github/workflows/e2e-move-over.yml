@@ -114,10 +114,25 @@ jobs:
           bun run release package --tag v0.0.0-beta.6 --out "$RUNNER_TEMP/feed"
           node scripts/release.ts collect "$RUNNER_TEMP/feed" --tag v0.0.0-beta.6 --platforms ${{ matrix.platform }}
           ls -la "$RUNNER_TEMP/feed"
+      # The next release, for the first update after this one.
+      - name: Package a beta.7
+        working-directory: new
+        run: |
+          set -euo pipefail
+          for file in packages/engine/src/core/version.ts crates/omg/Cargo.toml crates/omg/Cargo.lock apps/desktop/Cargo.toml apps/desktop/Cargo.lock apps/desktop/tauri.conf.json; do
+            sed -i.bak 's/0\.0\.0-beta\.6"/0.0.0-beta.7"/' "$file" && rm "$file.bak"
+          done
+          git diff --stat
+          bun run release package --tag v0.0.0-beta.7 --out "$RUNNER_TEMP/feed7"
+          node scripts/release.ts collect "$RUNNER_TEMP/feed7" --tag v0.0.0-beta.7 --platforms ${{ matrix.platform }}
 
       - name: Move over
         working-directory: new
         run: node e2e-move-over/drive.mjs "$LEGACY_EXE" "$RUNNER_TEMP/feed" "$RUNNER_TEMP/e2e-out"
+      - name: Update to beta.7 as the Update button does
+        if: ${{ !cancelled() }}
+        working-directory: new
+        run: node e2e-move-over/update.mjs "$RUNNER_TEMP/feed7" 0.0.0-beta.7 "$RUNNER_TEMP/e2e-out"
       - name: Collect logs
         if: always()
         run: |
