@@ -1,0 +1,125 @@
+# Temporary, never merged: installs the last old app (5.15) on a clean runner, gives it a person's data, lets its
+# move-over download this branch's Beta 6 from a local feed, and checks what the person finds afterwards.
+name: E2E move-over
+
+on:
+  push:
+    branches: [chore/e2e-move-over]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  move-over:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, platform: darwin-arm64 }
+          - { os: windows-latest, platform: win32-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: new
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: chore/beta-5-15-move-over
+          path: legacy
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: WhiteTowerAI/ohmygame-examples
+          path: examples
+
+      # The old app, built the way release-desktop.yml builds it (unsigned).
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.19.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - name: Build the old app
+        working-directory: legacy
+        env:
+          DESKTOP_UPDATE_URL: http://127.0.0.1:9/desktop
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          set -euo pipefail
+          bun install --frozen-lockfile
+          if [ "$RUNNER_OS" = macOS ]; then
+            bun run package:mac:dir
+          else
+            bun run prepare:desktop-runtime win32-x64
+            bun run build:desktop-app
+            bun run prepare:windows-installer
+            bun --bun node_modules/electron-builder/cli.js --win nsis --x64 --publish never
+          fi
+      - name: Install the old app
+        working-directory: legacy
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = macOS ]; then
+            ditto release/mac-arm64/OhMyGame.app /Applications/OhMyGame.app
+            echo "LEGACY_EXE=/Applications/OhMyGame.app/Contents/MacOS/OhMyGame" >> "$GITHUB_ENV"
+            echo "OHMYGAME_DATA_DIR=$HOME/Library/Application Support/OhMyGame/data" >> "$GITHUB_ENV"
+            echo "PI_CODING_AGENT_DIR=$HOME/Library/Application Support/OhMyGame/pi-agent" >> "$GITHUB_ENV"
+          else
+            setup=$(ls release/*.exe | head -n 1)
+            pwsh -NoProfile -Command "\$p = Start-Process -FilePath '$setup' -ArgumentList '/S','/currentuser' -Wait -PassThru; exit \$p.ExitCode"
+            exe=$(pwsh -NoProfile -Command "(Get-ChildItem -LiteralPath \"\$env:LOCALAPPDATA\\Programs\" -Recurse -Filter OhMyGame.exe | Select-Object -First 1).FullName")
+            [ -n "$exe" ] || { echo "::error::the old app isn't installed"; exit 1; }
+            echo "old app: $exe"
+            echo "LEGACY_EXE=$exe" >> "$GITHUB_ENV"
+            echo "OHMYGAME_DATA_DIR=$APPDATA\\OhMyGame\\data" >> "$GITHUB_ENV"
+            echo "PI_CODING_AGENT_DIR=$APPDATA\\OhMyGame\\pi-agent" >> "$GITHUB_ENV"
+            pwsh -NoProfile -Command "Get-ChildItem \"\$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\", \"\$env:USERPROFILE\\Desktop\" -Filter *.lnk | Select-Object FullName"
+          fi
+      - name: Give the old app a person's data
+        working-directory: legacy
+        env:
+          EXAMPLES: ${{ github.workspace }}/examples
+        run: |
+          cp ../new/e2e-move-over/seed.ts e2e-seed.ts
+          bun e2e-seed.ts
+
+      # Beta 6, packaged the way release.yml packages it (unsigned), served from a local feed.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - name: Package Beta 6
+        working-directory: new
+        run: |
+          set -euo pipefail
+          bun install --frozen-lockfile
+          bun run release package --tag v0.0.0-beta.6 --out "$RUNNER_TEMP/feed"
+          node scripts/release.ts collect "$RUNNER_TEMP/feed" --tag v0.0.0-beta.6 --platforms ${{ matrix.platform }}
+          ls -la "$RUNNER_TEMP/feed"
+
+      - name: Move over
+        working-directory: new
+        run: node e2e-move-over/drive.mjs "$LEGACY_EXE" "$RUNNER_TEMP/feed" "$RUNNER_TEMP/e2e-out"
+      - name: Collect logs
+        if: always()
+        run: |
+          out="$RUNNER_TEMP/e2e-out"
+          mkdir -p "$out/logs"
+          if [ "$RUNNER_OS" = macOS ]; then old="$HOME/Library/Application Support/OhMyGame"; else old="$APPDATA/OhMyGame"; fi
+          find "$old" "$HOME/.ohmygame" "$HOME/Library/Logs" -name '*.log' -size -20M 2>/dev/null | while read -r file; do
+            cp "$file" "$out/logs/$(echo "$file" | tr '/\\: ' '____')" || true
+          done
+          ls -R "$HOME/.ohmygame" > "$out/new-home.txt" 2>&1 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: e2e-move-over-${{ matrix.platform }}
+          path: ${{ runner.temp }}/e2e-out
+          if-no-files-found: warn
