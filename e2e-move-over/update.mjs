@@ -1,8 +1,8 @@
 // Temporary: with the new app open after the move-over, updates it the way its Update button does (`omg update`, the
 // same catalog command) from a folder holding the next release, then checks what a person finds afterwards.
 // Args: <feed folder of the next release> <version> <out folder>.
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -68,12 +68,36 @@ check("update.url points at the next release", call(["config", "set", "update.ur
 const offered = call(["update", "--check"]);
 check(`omg ${version} is offered`, offered.result?.data?.available === true && offered.result?.data?.latest === version, JSON.stringify(offered));
 screen("update-offered");
+// What runs, and what the page is connected to, around the update: the evidence when the app doesn't come back.
+const trace = path.join(out, "update-trace.txt");
+const snapshot = (label) => {
+  const endpoint = (() => {
+    try {
+      return readFileSync(path.join(os.homedir(), ".ohmygame", "run", "endpoint.json"), "utf8").trim();
+    } catch {
+      return "no endpoint.json";
+    }
+  })();
+  const port = /:(\d+)/.exec(endpoint)?.[1];
+  const processes = win
+    ? spawnSync("powershell.exe", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'ohmygame|setup|omg|node|powershell|msedgewebview2' } | ForEach-Object { '{0} {1} {2} {3}' -f $_.ProcessId, $_.ParentProcessId, $_.Name, $_.CommandLine }"], { encoding: "utf8" }).stdout
+    : spawnSync("sh", ["-c", "ps -axo pid,ppid,lstart,command | grep -i -e ohmygame -e omg -e WebKit | grep -v grep"], { encoding: "utf8" }).stdout;
+  const connections = port ? (win ? spawnSync("netstat", ["-ano"], { encoding: "utf8" }).stdout.split("\n").filter((line) => line.includes(`:${port}`)).join("\n") : spawnSync("sh", ["-c", `lsof -nP -iTCP:${port} || true`], { encoding: "utf8" }).stdout) : "";
+  appendFileSync(trace, `\n===== ${new Date().toISOString()} ${label}\nendpoint: ${endpoint}\n--- processes\n${processes}\n--- connections to ${port}\n${connections}\n`);
+};
+snapshot("before the update");
+// Windows: what starts and stops while the installer runs.
+const sampler = win
+  ? spawn("powershell.exe", ["-NoProfile", "-Command", `$end = (Get-Date).AddSeconds(240); $seen = @{}; while ((Get-Date) -lt $end) { Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'ohmygame|setup|omg|powershell' } | ForEach-Object { if (-not $seen.ContainsKey($_.ProcessId)) { $seen[$_.ProcessId] = 1; Add-Content -LiteralPath '${path.join(out, "update-processes.txt")}' ((Get-Date -Format HH:mm:ss.fff) + ' start ' + $_.ProcessId + ' parent ' + $_.ParentProcessId + ' ' + $_.CommandLine) } }; foreach ($id in @($seen.Keys)) { if ($seen[$id] -eq 1 -and -not (Get-Process -Id $id -ErrorAction SilentlyContinue)) { $seen[$id] = 0; Add-Content -LiteralPath '${path.join(out, "update-processes.txt")}' ((Get-Date -Format HH:mm:ss.fff) + ' exit ' + $id) } }; Start-Sleep -Milliseconds 300 }`], { stdio: "ignore", detached: true })
+  : undefined;
+sampler?.unref();
 const started = Date.now();
 const updated = call(["update"], 15 * 60_000);
 writeFileSync(path.join(out, "update.json"), JSON.stringify(updated, null, 2));
 check("omg update answered", updated.ok && updated.result?.data?.updated === true, JSON.stringify(updated));
 
-const engineVersion = () => call(["status"]).result?.data?.engineVersion;
+// --no-start: an engine this check started would hide one the update failed to start again.
+const engineVersion = () => call(["status", "--no-start"]).result?.data?.engineVersion;
 check(`the engine runs ${version}`, await until("the new engine", () => engineVersion() === version, 300_000), engineVersion());
 const cli = spawnSync(omg, ["--version"], { encoding: "utf8" }).stdout.trim();
 check(`omg is ${version}`, cli.includes(version), cli);
@@ -92,6 +116,7 @@ const after = await until("the app to open again", () => {
 }, 300_000);
 check("the app opened again by itself", after, `before ${before.join(", ")}, now ${desktops().join(", ")}`);
 log(`update took ${Math.round((Date.now() - started) / 1000)}s`);
+snapshot("after the update");
 await sleep(15_000);
 screen("updated-app");
 
@@ -104,6 +129,21 @@ if (win) {
   check("Installed apps shows one OhMyGame", (keys.match(/DisplayName\s+REG_SZ\s+OhMyGame/g) ?? []).length === 1, keys);
 } else {
   check("no update leftovers beside the app", !existsSync("/Applications/OhMyGame.app.old") && !spawnSync("ls", ["/Applications"], { encoding: "utf8" }).stdout.includes(".update"), spawnSync("ls", ["-a", "/Applications"], { encoding: "utf8" }).stdout);
+}
+if (win) {
+  // The installer's PREINSTALL hook (apps/desktop/nsis/hooks.nsh) tells whether the window was open (exit 2) so that
+  // POSTINSTALL opens it again: run its PowerShell exactly as nsExec does, with the window open.
+  const app = path.join(localAppData, "OhMyGame", "ohmygame-desktop.exe");
+  if (!desktops().length) spawn(app, [], { detached: true, stdio: "ignore" }).unref();
+  await until("the window for the hook check", () => desktops().length > 0, 60_000);
+  await sleep(10_000);
+  const hooks = readFileSync(path.join("apps", "desktop", "nsis", "hooks.nsh"), "utf8");
+  const line = hooks.split("\n").find((each) => each.includes("nsExec::Exec 'powershell.exe") && each.includes("OMG_DESKTOP_EXE"));
+  const commandLine = line ? line.slice(line.indexOf("'") + 1, line.lastIndexOf("'")).replaceAll("$$", "$") : "";
+  const [file, ...rest] = commandLine.split(" ");
+  const hook = spawnSync(file, [rest.join(" ")], { windowsVerbatimArguments: true, encoding: "utf8", timeout: 60_000, env: { ...process.env, OMG_SETUP_DIR: path.join(localAppData, "OhMyGame"), OMG_DESKTOP_EXE: "ohmygame-desktop.exe" } });
+  appendFileSync(trace, `\n===== hook check\n${commandLine}\nexit ${hook.status}\nstdout ${hook.stdout}\nstderr ${hook.stderr}\n`);
+  check("the installer hook sees the open window (exit 2)", hook.status === 2, `exit ${hook.status} ${hook.stderr.slice(0, 500)}`);
 }
 const home = call(["status"]).result?.data?.home ?? path.join(os.homedir(), ".ohmygame");
 if (existsSync(path.join(home, "logs"))) log("logs in", path.join(home, "logs"));

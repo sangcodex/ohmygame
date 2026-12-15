@@ -143,6 +143,10 @@ jobs:
             cp "$file" "$out/logs/$(echo "$file" | tr '/\\: ' '____')" || true
           done
           ls -R "$HOME/.ohmygame" > "$out/new-home.txt" 2>&1 || true
+          # The old app's uninstall (5.15's script and the NSIS helper's log) on Windows.
+          if [ "$RUNNER_OS" = Windows ]; then
+            for file in "$TEMP"/ohmygame-v5-uninstall.log "$TEMP"/OMG*.tmp; do [ -f "$file" ] && cp "$file" "$out/logs/" || true; done
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
