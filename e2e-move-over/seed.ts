@@ -5,7 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { NATIVE_REASONING_ENTRY } from "./src/daemon/conversations.js";
+import { AgentInstructionsStore } from "./src/daemon/agent-instructions.js";
 import { ProjectManager } from "./src/daemon/projects.js";
+import { WebSearchSettingsStore } from "./src/daemon/web-search-settings.js";
 
 const data = process.env.OHMYGAME_DATA_DIR!;
 const pi = process.env.PI_CODING_AGENT_DIR!;
@@ -49,8 +51,10 @@ archived.appendMessage({ role: "assistant", content: [{ type: "text", text: "Her
 // Keys, a custom provider, search, instructions, and two Skills (one whose SKILL.md names none).
 write(path.join(pi, "auth.json"), JSON.stringify({ openai: { type: "api_key", key: "sk-e2e-openai-0000" }, "my-gateway": { type: "api_key", key: "sk-e2e-gateway-0000" } }));
 write(path.join(pi, "models.json"), JSON.stringify({ providers: { "my-gateway": { name: "My Gateway", baseUrl: "https://gateway.example.test/v1", api: "openai-completions", models: [{ id: "my-model" }] } } }));
-write(path.join(data, "web-search-settings.json"), JSON.stringify({ enabled: true, provider: "exa", exaApiKey: "exa-e2e-0000" }));
-write(path.join(data, "agent-instructions.json"), JSON.stringify({ text: "Keep the code small." }));
+const search = new WebSearchSettingsStore(data);
+await search.load();
+await search.update({ enabled: true, provider: "exa", fallback: true, exaApiKey: "exa-e2e-0000" });
+await new AgentInstructionsStore(data).set("Keep the code small.");
 write(path.join(data, "skill-library", "skills", "pixel-guide", "SKILL.md"), "---\nname: pixel-guide\ndescription: Pixel art rules.\n---\n# Pixel guide\n");
 write(path.join(data, "skill-library", "skills", "hit-feel", "SKILL.md"), "# Hit feel\nShake, pause, flash.\n");
 

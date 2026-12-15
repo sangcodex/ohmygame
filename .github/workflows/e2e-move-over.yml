@@ -124,7 +124,7 @@ jobs:
           out="$RUNNER_TEMP/e2e-out"
           mkdir -p "$out/logs"
           if [ "$RUNNER_OS" = macOS ]; then old="$HOME/Library/Application Support/OhMyGame"; else old="$APPDATA/OhMyGame"; fi
-          find "$old" "$HOME/.ohmygame" "$HOME/Library/Logs" -name '*.log' -size -20M 2>/dev/null | while read -r file; do
+          { find "$old" "$HOME/.ohmygame" "$HOME/Library/Logs" -name '*.log' -size -20M 2>/dev/null || true; } | while read -r file; do
             cp "$file" "$out/logs/$(echo "$file" | tr '/\\: ' '____')" || true
           done
           ls -R "$HOME/.ohmygame" > "$out/new-home.txt" 2>&1 || true
